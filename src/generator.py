@@ -20,12 +20,12 @@ STOPWORDS = {
 }
 
 _BULLET_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
-_COLON_DEF_RE = re.compile(r"^([A-Za-z][A-Za-z0-9\s\-/()]{1,45}?)\s*:\s+(.{15,})$")
-_DASH_DEF_RE = re.compile(r"^([A-Za-z][A-Za-z0-9\s\-/()]{1,45}?)\s+[–—-]\s+(.{15,})$")
+_COLON_DEF_RE = re.compile(r"^([\w\u0900-\u097F][\w\u0900-\u097F\s\-/()]{1,45}?)\s*:\s+(.{10,})$")
+_DASH_DEF_RE = re.compile(r"^([\w\u0900-\u097F][\w\u0900-\u097F\s\-/()]{1,45}?)\s+[–—-]\s+(.{10,})$")
 _IS_DEF_RE = re.compile(
-    r"^([A-Z][A-Za-z0-9\s\-/]{1,40}?)\s+(?:is|are|refers to|means)\s+(.{15,})$"
+    r"^([A-Z][\w\s\-/]{1,40}?)\s+(?:is|are|refers to|means)\s+(.{15,})$"
 )
-_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9\-]{2,}")
+_WORD_RE = re.compile(r"[\w\u0900-\u097F][\w\u0900-\u097F\-]{2,}")
 
 
 @dataclass(frozen=True)
