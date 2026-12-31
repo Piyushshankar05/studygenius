@@ -10,6 +10,7 @@ from src.generator import (
     extract_keywords,
     generate_flashcards,
     generate_quiz,
+    generate_true_false,
     generate_written_questions,
     grade_written_answer,
 )
@@ -121,3 +122,14 @@ def test_parser_image_ocr_extracts_text():
     text = extract_text_from_bytes(buf.getvalue(), "notes.png")
     assert "Gravity" in text
     assert "force" in text.lower()
+
+
+def test_generate_true_false_items():
+    notes = load_sample_notes()
+    items = generate_true_false(notes, max_questions=6, seed=42)
+    assert len(items) == 6
+    assert any(item.answer is True for item in items)
+    assert any(item.answer is False for item in items)
+    for item in items:
+        assert item.statement.strip()
+        assert item.explanation.strip()
