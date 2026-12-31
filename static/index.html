@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyGenius</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Minimal Top Header -->
+  <header class="navbar">
+    <div class="nav-inner">
+      <a class="brand" href="#upload" id="brand-home">
+        <span class="brand-mark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+          </svg>
+        </span>
+        <span class="brand-name">StudyGenius</span>
+      </a>
+
+      <!-- Always-visible Header Navigation -->
+      <nav class="nav-links" id="practice-nav" aria-label="Primary navigation">
+        <button class="nav-link active" data-nav="upload">Home</button>
+        <button class="nav-link" data-nav="choose">Modes</button>
+        <button class="nav-link" data-nav="quiz">
+          MCQ Quiz <span class="nav-count" id="nav-quiz-count">0</span>
+        </button>
+        <button class="nav-link" data-nav="written">
+          Type Answers <span class="nav-count" id="nav-written-count">0</span>
+        </button>
+        <button class="nav-link" data-nav="flashcards">
+          Flashcards <span class="nav-count" id="nav-card-count">0</span>
+        </button>
+        <button class="nav-link" data-nav="analytics">Results</button>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="btn btn-secondary btn-sm" id="new-upload-nav-btn">New Upload</button>
+        <button class="icon-btn" id="theme-toggle" title="Toggle light / dark mode" aria-label="Toggle theme">
+          <svg id="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <svg id="theme-icon-sun" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"/>
+            <line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+            <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- SCREEN 1: FULL-SCREEN FOCUSED UPLOAD -->
+    <section id="view-upload" class="view active">
+      <div class="center-screen">
+        <div class="upload-hero">
+          <h1 class="upload-title">Upload your notes</h1>
+          <p class="upload-subtitle">PDF, photo, or camera shot — then choose MCQ, typed answers, or flashcards.</p>
+
+          <div class="upload-card">
+            <label class="dropzone dropzone-lg" id="dropzone" for="file-input">
+              <input id="file-input" type="file" accept=".pdf,.txt,.md,.markdown,.png,.jpg,.jpeg,.webp,.bmp,image/*" hidden />
+              <input id="mobile-camera-input" type="file" accept="image/*" capture="environment" hidden />
+
+              <div class="dropzone-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="17 8 12 3 7 8"/>
+                  <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+              </div>
+              <p class="dropzone-title" id="dropzone-title">Drop PDF or image here, or click to browse</p>
+              <p class="dropzone-sub">Supports PDF, PNG, JPG, WEBP, TXT, MD</p>
+            </label>
+
+            <!-- Photo / File ready preview -->
+            <div id="ready-preview" class="ready-preview hidden">
+              <img id="image-preview" class="hidden" alt="Selected photo preview" />
+              <div class="ready-meta">
+                <span id="ready-filename" class="ready-name"></span>
+                <button class="text-btn" id="clear-upload-btn" type="button">Remove</button>
+              </div>
+            </div>
+
+            <!-- Optional collapsible paste box -->
+            <div id="paste-wrap" class="paste-wrap hidden">
+              <textarea
+                id="notes-input"
+                class="notes-textarea notes-compact"
+                placeholder="Paste notes or definitions here...&#10;&#10;Example:&#10;Photosynthesis: Process by which plants convert light into energy."
+              ></textarea>
+            </div>
+
+            <div id="upload-status" class="upload-status hidden"></div>
+
+            <!-- Primary row: Camera + Paste toggle + Sample -->
+            <div class="upload-secondary-actions">
+              <button class="btn btn-secondary" id="open-camera-btn" type="button">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                  <circle cx="12" cy="13" r="4"/>
+                </svg>
+                Take Photo
+              </button>
+              <button class="btn btn-secondary" id="toggle-paste-btn" type="button">Paste Text</button>
+              <button class="btn btn-ghost" id="load-sample-btn" type="button">Try Sample</button>
+            </div>
+
+            <!-- Main Enter CTA -->
+            <button class="btn btn-primary btn-lg btn-block" id="enter-btn" type="button" disabled>
+              Enter →
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: CHOOSE PRACTICE MODE -->
+    <section id="view-choose" class="view">
+      <div class="center-screen">
+        <div class="choose-wrap">
+          <div class="source-pill choose-pill">
+            <span class="dot"></span>
+            <span id="choose-source-label">Document loaded</span>
+            <span class="muted" id="choose-words-label"></span>
+          </div>
+
+          <h1 class="upload-title">Choose how you want to study</h1>
+          <p class="upload-subtitle">Your material is ready. Pick how many questions you want and choose a mode.</p>
+
+          <!-- Clean Question Count Selector -->
+          <div class="count-bar">
+            <span class="count-label">How many questions?</span>
+            <div class="count-pills" role="group" aria-label="Question count">
+              <button class="count-pill" data-count="10" type="button">10</button>
+              <button class="count-pill active" data-count="20" type="button">20</button>
+              <button class="count-pill" data-count="30" type="button">30</button>
+              <button class="count-pill" data-count="40" type="button">40</button>
+              <button class="count-pill" data-count="50" type="button">50</button>
+              <button class="count-pill" data-count="100" type="button">All</button>
+            </div>
+            <input id="custom-count-input" class="count-custom" type="number" min="1" max="100" value="20" aria-label="Custom question count" title="Custom count (1–100)" />
+          </div>
+          <p class="muted count-hint hidden" id="count-limit-hint"></p>
+
+          <div class="mode-grid">
+            <button class="mode-card" data-nav="quiz">
+              <div class="mode-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/>
+                </svg>
+              </div>
+              <div class="mode-title">MCQ Quiz</div>
+              <div class="mode-desc">Choose from 4 options and get your score with explanations.</div>
+              <div class="mode-meta" id="mode-quiz-count">0 questions →</div>
+            </button>
+
+            <button class="mode-card" data-nav="written">
+              <div class="mode-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+                </svg>
+              </div>
+              <div class="mode-title">Type Answers</div>
+              <div class="mode-desc">Write your own answer to each question and auto-check your score.</div>
+              <div class="mode-meta" id="mode-written-count">0 questions →</div>
+            </button>
+
+            <button class="mode-card" data-nav="flashcards">
+              <div class="mode-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>
+                </svg>
+              </div>
+              <div class="mode-title">Flashcards</div>
+              <div class="mode-desc">Flip cards for quick revision and mark what you know.</div>
+              <div class="mode-meta" id="mode-cards-count">0 cards →</div>
+            </button>
+          </div>
+
+          <button class="text-btn choose-back" id="change-file-btn" type="button">← Upload a different file or photo</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 3A: MCQ QUIZ -->
+    <section id="view-quiz" class="view">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">MCQ Quiz</h1>
+          <p class="page-subtitle">Select an option for each question, then check your score.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-secondary btn-sm" id="new-quiz-btn">Regenerate</button>
+          <button class="btn btn-primary btn-sm" id="submit-quiz-top-btn">Check Answers</button>
+        </div>
+      </div>
+
+      <div id="quiz-score-card" class="score-panel hidden">
+        <div class="score-main">
+          <span class="score-label">MCQ Score</span>
+          <span class="score-num" id="score-value">0 / 0</span>
+          <span class="score-pct" id="score-percent">0%</span>
+        </div>
+        <div class="score-filters">
+          <button class="filter-chip active" data-filter="all">All</button>
+          <button class="filter-chip" data-filter="wrong">Wrong / skipped</button>
+          <button class="btn btn-secondary btn-sm" id="retake-quiz-btn">Retake</button>
+        </div>
+      </div>
+
+      <div id="quiz-list" class="quiz-list"></div>
+
+      <div class="quiz-footer">
+        <span class="muted" id="quiz-answered-label">0 of 0 answered</span>
+        <button class="btn btn-primary" id="submit-quiz-btn">Check Answers &amp; Show Score</button>
+      </div>
+    </section>
+
+    <!-- SCREEN 3B: TYPE ANSWERS -->
+    <section id="view-written" class="view">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Type Answers</h1>
+          <p class="page-subtitle">Type your answer in each box, then click Check All Answers for grading and score.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-secondary btn-sm" id="new-written-btn">Regenerate</button>
+          <button class="btn btn-primary btn-sm" id="check-written-top-btn">Check All Answers</button>
+        </div>
+      </div>
+
+      <div id="written-score-card" class="score-panel hidden">
+        <div class="score-main">
+          <span class="score-label">Written Score</span>
+          <span class="score-num" id="written-score-value">0 / 0</span>
+          <span class="score-pct" id="written-score-percent">0%</span>
+        </div>
+        <div class="score-filters">
+          <span class="status-pill ok" id="written-count-correct">0 Correct</span>
+          <span class="status-pill partial" id="written-count-partial">0 Partial</span>
+          <span class="status-pill bad" id="written-count-wrong">0 Review</span>
+          <button class="btn btn-secondary btn-sm" id="retake-written-btn">Try Again</button>
+        </div>
+      </div>
+
+      <div id="written-list" class="quiz-list"></div>
+
+      <div class="quiz-footer">
+        <span class="muted" id="written-answered-label">0 of 0 typed</span>
+        <button class="btn btn-primary" id="check-written-btn">Check All Answers</button>
+      </div>
+    </section>
+
+    <!-- SCREEN 3C: FLASHCARDS -->
+    <section id="view-flashcards" class="view">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Flashcards</h1>
+          <p class="page-subtitle">Click card or press <kbd>Space</kbd> to flip. Use <kbd>←</kbd> <kbd>→</kbd> to navigate.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-secondary btn-sm" id="shuffle-cards-btn">Shuffle</button>
+          <button class="btn btn-secondary btn-sm" id="reset-progress-btn">Reset</button>
+        </div>
+      </div>
+
+      <div class="progress-bar-wrap">
+        <div class="progress-meta">
+          <span id="card-counter">Card 0 of 0</span>
+          <span id="mastery-label">0 mastered (0%)</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="mastery-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="card-stage">
+        <div class="flip-card" id="flip-card" tabindex="0" role="button" aria-label="Flip flashcard">
+          <div class="flip-card-inner">
+            <div class="flip-face flip-front">
+              <div class="card-top">
+                <span class="card-tag" id="card-tag-front">Definition</span>
+                <span class="card-side">Question</span>
+              </div>
+              <div class="card-content" id="card-front-text"></div>
+              <div class="card-hint">Click card to reveal answer</div>
+            </div>
+            <div class="flip-face flip-back">
+              <div class="card-top">
+                <span class="card-tag card-tag-answer" id="card-tag-back">Definition</span>
+                <span class="card-side">Answer</span>
+              </div>
+              <div class="card-content" id="card-back-text"></div>
+              <div class="card-hint">Click card to return to question</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-controls">
+        <button class="btn btn-secondary" id="prev-card-btn">← Previous</button>
+        <button class="btn btn-primary" id="flip-card-btn">Flip Card</button>
+        <button class="btn btn-secondary" id="master-card-btn">Mark Mastered</button>
+        <button class="btn btn-secondary" id="next-card-btn">Next →</button>
+      </div>
+    </section>
+
+    <!-- SCREEN 3D: RESULTS & EXPORT -->
+    <section id="view-analytics" class="view">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Results &amp; Export</h1>
+          <p class="page-subtitle">Your scores across modes and downloadable study pack.</p>
+        </div>
+      </div>
+
+      <div class="results-summary-grid">
+        <div class="panel">
+          <span class="metric-label">MCQ Quiz Score</span>
+          <div class="big-result" id="summary-mcq-score">Not attempted</div>
+          <button class="btn btn-secondary btn-sm" data-nav="quiz">Open MCQ Quiz</button>
+        </div>
+        <div class="panel">
+          <span class="metric-label">Type Answers Score</span>
+          <div class="big-result" id="summary-written-score">Not attempted</div>
+          <button class="btn btn-secondary btn-sm" data-nav="written">Open Questions</button>
+        </div>
+        <div class="panel">
+          <span class="metric-label">Flashcards Mastered</span>
+          <div class="big-result" id="summary-cards-score">0 / 0</div>
+          <button class="btn btn-secondary btn-sm" data-nav="flashcards">Open Flashcards</button>
+        </div>
+      </div>
+
+      <div class="analytics-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Top key terms</h2>
+            <span class="muted" id="kw-count-label">0 terms</span>
+          </div>
+          <div id="keyword-bars" class="keyword-bars"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Download study pack</h2>
+          </div>
+          <div class="export-actions">
+            <button class="btn btn-primary" id="download-csv-btn">Download Flashcards (.csv)</button>
+            <button class="btn btn-secondary" id="download-json-btn">Download Full Pack (.json)</button>
+          </div>
+          <div class="divider"></div>
+          <div class="panel-head">
+            <h2>Extracted text preview</h2>
+          </div>
+          <pre id="source-preview" class="source-preview"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Clean Website Footer -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <span class="footer-logo">StudyGenius</span>
+        <p class="footer-tagline">Private, local study assistant — turn PDFs, photos, and notes into MCQs, written Q&amp;A, and flashcards.</p>
+      </div>
+
+      <div class="footer-links">
+        <a href="#home" data-nav="upload">Home</a>
+        <a href="#quiz" data-nav="quiz">MCQ Quiz</a>
+        <a href="#answers" data-nav="written">Type Answers</a>
+        <a href="#flashcards" data-nav="flashcards">Flashcards</a>
+        <a href="#results" data-nav="analytics">Results</a>
+      </div>
+
+      <div class="footer-meta">
+        <span>Runs 100% locally</span>
+        <span>&copy; 2026 StudyGenius</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Live Camera Capture Modal -->
+  <div id="camera-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="camera-title">
+    <div class="modal-card">
+      <div class="panel-head">
+        <h2 id="camera-title">Take study photo</h2>
+        <button class="icon-btn" id="close-camera-btn" aria-label="Close camera">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="camera-stage">
+        <video id="camera-video" autoplay playsinline></video>
+        <canvas id="camera-canvas" class="hidden"></canvas>
+        <img id="camera-shot" class="hidden" alt="Captured preview" />
+      </div>
+      <p class="muted camera-hint" id="camera-hint">Hold your page steady in good light, then click Capture.</p>
+      <div class="panel-actions modal-actions">
+        <button class="btn btn-secondary hidden" id="camera-retake-btn" type="button">Retake</button>
+        <button class="btn btn-primary" id="camera-capture-btn" type="button">Capture Photo</button>
+        <button class="btn btn-primary hidden" id="camera-use-btn" type="button">Use Photo</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
