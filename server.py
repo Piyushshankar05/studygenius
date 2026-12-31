@@ -126,11 +126,14 @@ async def api_upload(request: Request):
         return JSONResponse({"error": "No file uploaded."}, status_code=400)
 
     filename = getattr(upload, "filename", "notes.txt") or "notes.txt"
+    ocr_lang = (form.get("ocr_lang") or "eng").strip()
+    if ocr_lang not in {"eng", "hin", "eng+hin"}:
+        ocr_lang = "eng"
     ext = Path(filename).suffix.lower()
 
-    # On Linux/Vercel, tell the browser to run free client-side Tesseract.js OCR
-    if ext in IMAGE_EXTENSIONS and not is_server_ocr_available():
-        return JSONResponse({"needs_client_ocr": True, "source": filename})
+    # On Linux/Vercel, or when Hindi OCR is chosen, use free client-side Tesseract.js OCR
+    if ext in IMAGE_EXTENSIONS and (not is_server_ocr_available() or "hin" in ocr_lang):
+        return JSONResponse({"needs_client_ocr": True, "source": filename, "ocr_lang": ocr_lang})
 
     raw = await upload.read()
     if len(raw) > MAX_UPLOAD_BYTES:
