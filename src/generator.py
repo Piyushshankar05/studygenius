@@ -51,6 +51,13 @@ class WrittenQuestion:
     tag: str
 
 
+@dataclass(frozen=True)
+class TrueFalseQuestion:
+    statement: str
+    answer: bool
+    explanation: str
+
+
 def clean_lines(text: str) -> list[str]:
     """Split text into cleaned, non-empty lines without markdown bullets."""
     lines = []
@@ -396,3 +403,42 @@ def grade_written_answer(
         "missing_terms": missing,
         "feedback": feedback,
     }
+
+
+def generate_true_false(
+    text: str, max_questions: int = 10, seed: int = 42
+) -> list[TrueFalseQuestion]:
+    """Generate believable True/False statements by pairing or swapping definitions."""
+    if not text.strip():
+        return []
+
+    definitions = extract_definitions(text)
+    if not definitions:
+        return []
+
+    rng = random.Random(seed)
+    items: list[TrueFalseQuestion] = []
+
+    for i, (term, definition) in enumerate(definitions):
+        make_false = len(definitions) >= 2 and (i % 2 == 1)
+        if make_false:
+            others = [(t, d) for t, d in definitions if t.lower() != term.lower()]
+            other_term, other_def = rng.choice(others)
+            items.append(
+                TrueFalseQuestion(
+                    statement=f"{term}: {other_def}",
+                    answer=False,
+                    explanation=f"False — that describes '{other_term}'. {term}: {definition}",
+                )
+            )
+        else:
+            items.append(
+                TrueFalseQuestion(
+                    statement=f"{term}: {definition}",
+                    answer=True,
+                    explanation=f"True — {term}: {definition}",
+                )
+            )
+
+    rng.shuffle(items)
+    return items[:max_questions]
