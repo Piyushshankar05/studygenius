@@ -678,7 +678,7 @@ function captureSnapshot() {
 /* --- Theme --- */
 function setTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem("sg-theme", theme);
+  localStorage.setItem("sg-theme-v2", theme);
   $("theme-icon-moon").classList.toggle("hidden", theme === "dark");
   $("theme-icon-sun").classList.toggle("hidden", theme === "light");
 }
@@ -879,6 +879,6 @@ $("download-json-btn").addEventListener("click", () => {
   showToast("Downloaded study-pack.json");
 });
 
-// Boot clean on full-screen Upload
-setTheme(localStorage.getItem("sg-theme") || "light");
+// Boot clean on full-screen Upload (dark theme default)
+setTheme(localStorage.getItem("sg-theme-v2") || "dark");
 switchView("upload");
