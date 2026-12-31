@@ -1,0 +1,17 @@
+# Machine Learning Fundamentals — Quick Revision Notes
+
+Machine Learning: A subset of artificial intelligence where computers learn patterns from data instead of following hardcoded rules.
+Supervised Learning: A type of machine learning trained on labeled data where both inputs and correct answers are provided.
+Unsupervised Learning: A machine learning approach that finds hidden patterns or groups inside unlabeled data without target answers.
+Overfitting: When a model memorizes the training data too closely and performs poorly on new unseen data.
+Underfitting: When a model is too simple to capture the underlying trend in the data and performs poorly on both training and test sets.
+Data Leakage: When information from outside the training dataset (especially test labels) accidentally sneaks into model training and inflates scores.
+Cross-Validation: A technique that splits training data into multiple folds to measure how reliably a model generalizes.
+Precision: Out of all items the model predicted as positive, the fraction that were actually positive.
+Recall: Out of all actual positive items in the dataset, the fraction that the model successfully detected.
+F1 Score: The harmonic mean of precision and recall, useful when classes are imbalanced.
+Feature Scaling: Rescaling numeric features like age or salary to a common range so distance-based and gradient models learn evenly.
+Random Forest: An ensemble algorithm that combines many decision trees to reduce overfitting and improve accuracy.
+Logistic Regression: A linear classification algorithm that estimates the probability of a binary outcome using a sigmoid curve.
+Stratified Split: A train-test split that keeps the same percentage of each target class in both the training and test sets.
+Pipeline: A scikit-learn wrapper that chains preprocessing steps and the model together so test data is never accidentally leaked during fitting.
