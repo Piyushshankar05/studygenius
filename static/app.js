@@ -1,23 +1,34 @@
-/* Clean 3-step client flow: Upload -> Choose Mode -> Practice */
+/* StudyGenius Client App: Upload -> Simple Setup -> Modes (Timer, Focus Mode, History, Print PDF, Hindi/Eng OCR) */
+
+const HISTORY_KEY = "sg-history-v1";
 
 const state = {
   pack: null,
   desiredCount: 20,
+  timerMinutes: 0, // 0 = No Timer
+  ocrLang: "eng",  // "eng" | "hin" | "eng+hin"
   pendingFile: null,
   pendingFilename: "",
-  pendingSource: null, // "file" | "text" | "sample"
   cardIndex: 0,
   flipped: false,
   mastered: new Set(),
   answers: {},
   quizSubmitted: false,
   quizFilter: "all",
+  quizViewMode: "all", // "all" | "focus"
+  focusIndex: 0,
+  markedReview: new Set(),
   writtenAnswers: {},
   writtenReport: null,
   mcqScoreSummary: null,
   cameraStream: null,
   capturedBlob: null,
   previewUrl: null,
+  // Timer runtime
+  timerHandle: null,
+  timerRemaining: 0,
+  timerPaused: false,
+  timerMode: null, // "quiz" | "written"
 };
 
 const $ = (id) => document.getElementById(id);
@@ -28,7 +39,7 @@ function showToast(message, isError = false) {
   el.classList.toggle("error", isError);
   el.classList.remove("hidden");
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.classList.add("hidden"), 3000);
+  showToast._timer = setTimeout(() => el.classList.add("hidden"), 3200);
 }
 
 function setStatus(message, kind = "") {
@@ -51,6 +62,205 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+/* --- Timer Engine --- */
+function formatTime(secs) {
+  const s = Math.max(0, Math.floor(secs));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}
+
+function stopTimer() {
+  if (state.timerHandle) {
+    clearInterval(state.timerHandle);
+    state.timerHandle = null;
+  }
+  state.timerPaused = false;
+  $("quiz-timer-box").classList.add("hidden");
+  $("written-timer-box").classList.add("hidden");
+}
+
+function renderTimerUi() {
+  const boxId = state.timerMode === "written" ? "written-timer-box" : "quiz-timer-box";
+  const txtId = state.timerMode === "written" ? "written-timer-text" : "quiz-timer-text";
+  const btnId = state.timerMode === "written" ? "written-timer-pause-btn" : "quiz-timer-pause-btn";
+
+  if (!state.timerMinutes || state.timerMode === null) {
+    $("quiz-timer-box").classList.add("hidden");
+    $("written-timer-box").classList.add("hidden");
+    return;
+  }
+
+  const box = $(boxId);
+  box.classList.remove("hidden");
+  box.classList.toggle("warn", state.timerRemaining <= 60 && state.timerRemaining > 20);
+  box.classList.toggle("danger", state.timerRemaining <= 20);
+  $(txtId).textContent = formatTime(state.timerRemaining);
+  $(btnId).textContent = state.timerPaused ? "Resume" : "Pause";
+}
+
+function startTimerForMode(mode) {
+  stopTimer();
+  if (!state.timerMinutes || state.timerMinutes <= 0) return;
+  if (mode === "quiz" && (state.quizSubmitted || !state.pack?.quiz?.length)) return;
+  if (mode === "written" && (state.writtenReport || !state.pack?.written?.length)) return;
+
+  state.timerMode = mode;
+  state.timerRemaining = state.timerMinutes * 60;
+  state.timerPaused = false;
+  renderTimerUi();
+
+  state.timerHandle = setInterval(() => {
+    if (state.timerPaused) return;
+    state.timerRemaining -= 1;
+    renderTimerUi();
+    if (state.timerRemaining <= 0) {
+      const expiredMode = state.timerMode;
+      stopTimer();
+      showToast("Time is up! Submitting your answers automatically.");
+      if (expiredMode === "quiz" && !state.quizSubmitted) submitQuiz();
+      if (expiredMode === "written" && !state.writtenReport) checkWrittenAnswers();
+    }
+  }, 1000);
+}
+
+function toggleTimerPause() {
+  if (!state.timerHandle) return;
+  state.timerPaused = !state.timerPaused;
+  renderTimerUi();
+}
+
+/* --- Quiz History (localStorage) --- */
+function loadHistory() {
+  try {
+    return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+
+function saveHistoryEntry(entry) {
+  const list = loadHistory();
+  list.unshift({
+    id: Date.now(),
+    date: new Date().toLocaleString([], {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    ...entry,
+  });
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 40)));
+  renderHistory();
+}
+
+function renderHistory() {
+  const list = loadHistory();
+  const wrap = $("history-table-wrap");
+  const summary = $("history-summary-line");
+
+  if (!list.length) {
+    summary.textContent = "No past tests saved yet.";
+    wrap.innerHTML = `<p class="muted" style="margin:0;">Complete an MCQ Quiz or Type Answers test to track your progress here.</p>`;
+    return;
+  }
+
+  const best = Math.max(...list.map((h) => h.percent));
+  const avg = Math.round(list.reduce((a, b) => a + b.percent, 0) / list.length);
+  summary.textContent = `${list.length} attempts • Best: ${best}% • Average: ${avg}%`;
+
+  const rows = list
+    .map(
+      (h) => `
+      <tr>
+        <td>${escapeHtml(h.date)}</td>
+        <td>${escapeHtml(h.source)}</td>
+        <td><span class="status-pill">${escapeHtml(h.mode)}</span></td>
+        <td><strong>${escapeHtml(String(h.score))} / ${h.total}</strong></td>
+        <td><span class="status-pill ${h.percent >= 75 ? "ok" : h.percent >= 45 ? "partial" : "bad"}">${h.percent}%</span></td>
+        <td>${escapeHtml(h.timer || "No Timer")}</td>
+      </tr>`
+    )
+    .join("");
+
+  wrap.innerHTML = `
+    <div class="history-scroll">
+      <table class="history-table">
+        <thead>
+          <tr><th>Date</th><th>Notes / File</th><th>Mode</th><th>Score</th><th>Percent</th><th>Timer</th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+/* --- Printable Question Paper & Answer Key (PDF via browser Print) --- */
+function openPrintWindow(includeAnswers) {
+  if (!state.pack) return showToast("Upload notes first.", true);
+  const quiz = state.pack.quiz || [];
+  const written = state.pack.written || [];
+  if (!quiz.length && !written.length) return showToast("No questions to print.", true);
+
+  const win = window.open("", "_blank");
+  if (!win) return showToast("Popup blocked — allow popups to print PDF.", true);
+
+  const title = includeAnswers
+    ? `${state.pack.source} — Answer Key`
+    : `${state.pack.source} — Question Paper`;
+  const timerNote = state.timerMinutes ? `${state.timerMinutes} Minutes` : "No Time Limit";
+  const letters = ["A", "B", "C", "D"];
+
+  const mcqHtml = quiz
+    .map((q, i) => {
+      if (includeAnswers) {
+        return `<div class="item"><strong>${i + 1}.</strong> ${escapeHtml(q.answer)}<div class="exp">${escapeHtml(q.explanation)}</div></div>`;
+      }
+      const opts = q.options
+        .map((o, j) => `<li><strong>(${letters[j] || j + 1})</strong> ${escapeHtml(o)}</li>`)
+        .join("");
+      return `<div class="item"><p><strong>Q${i + 1}.</strong> ${escapeHtml(q.question)}</p><ul class="opts">${opts}</ul></div>`;
+    })
+    .join("");
+
+  const writtenHtml = written
+    .map((w, i) => {
+      if (includeAnswers) {
+        return `<div class="item"><strong>W${i + 1}.</strong> ${escapeHtml(w.question)}<div class="exp"><strong>Answer:</strong> ${escapeHtml(w.answer)}</div></div>`;
+      }
+      return `<div class="item"><p><strong>W${i + 1}.</strong> ${escapeHtml(w.question)}</p><div class="lines"></div><div class="lines"></div></div>`;
+    })
+    .join("");
+
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+    <style>
+      body{font-family:Arial,sans-serif;color:#111;max-width:780px;margin:28px auto;padding:0 20px;line-height:1.5}
+      h1{font-size:20px;margin:0 0 6px}
+      .meta{font-size:13px;color:#555;border-bottom:2px solid #222;padding-bottom:10px;margin-bottom:18px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+      h2{font-size:15px;margin:22px 0 10px;border-bottom:1px solid #ccc;padding-bottom:4px}
+      .item{margin-bottom:14px;page-break-inside:avoid;font-size:13.5px}
+      .item p{margin:0 0 6px;white-space:pre-wrap}
+      .opts{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}
+      .exp{color:#333;font-size:12.5px;margin-top:3px;padding-left:10px;border-left:2px solid #999}
+      .lines{border-bottom:1px solid #bbb;height:24px;margin-top:4px}
+      .print-btn{padding:8px 16px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;margin-bottom:14px}
+      @media print{.print-btn{display:none}}
+    </style></head><body>
+    <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
+    <h1>${escapeHtml(title)}</h1>
+    <div class="meta">
+      <span><strong>Source:</strong> ${escapeHtml(state.pack.source)}</span>
+      <span><strong>Time:</strong> ${timerNote}</span>
+      ${includeAnswers ? "" : "<span><strong>Name:</strong> ___________________</span>"}
+    </div>
+    ${quiz.length ? `<h2>Part A: Multiple Choice Questions (${quiz.length})</h2>${mcqHtml}` : ""}
+    ${written.length ? `<h2>Part B: Written Answer Questions (${written.length})</h2>${writtenHtml}` : ""}
+    </body></html>`);
+  win.document.close();
+}
+
+/* --- Navigation --- */
 function switchView(name) {
   const needsPack = ["choose", "quiz", "written", "flashcards", "analytics"].includes(name);
   if (needsPack && !state.pack) {
@@ -65,20 +275,23 @@ function switchView(name) {
   document.querySelectorAll(".nav-link").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.nav === name);
   });
+
+  if (name === "quiz") startTimerForMode("quiz");
+  else if (name === "written") startTimerForMode("written");
+  else stopTimer();
+
+  if (name === "analytics") renderHistory();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function updateEnterState() {
   const hasPaste = $("notes-input").value.trim().length > 0;
-  const ready = Boolean(state.pendingFile) || hasPaste;
-  $("enter-btn").disabled = !ready;
+  $("enter-btn").disabled = !(Boolean(state.pendingFile) || hasPaste);
 }
 
 function setPendingFile(fileOrBlob, filename) {
   state.pendingFile = fileOrBlob;
   state.pendingFilename = filename;
-  state.pendingSource = "file";
-
   if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
   state.previewUrl = null;
 
@@ -97,7 +310,7 @@ function setPendingFile(fileOrBlob, filename) {
 
   $("ready-filename").textContent = filename;
   $("ready-preview").classList.remove("hidden");
-  $("dropzone-title").textContent = "Click or drop to replace file";
+  $("dropzone-title").textContent = "Tap to replace file or photo";
   setStatus("");
   updateEnterState();
 }
@@ -105,7 +318,6 @@ function setPendingFile(fileOrBlob, filename) {
 function clearPendingUpload() {
   state.pendingFile = null;
   state.pendingFilename = "";
-  state.pendingSource = null;
   if (state.previewUrl) {
     URL.revokeObjectURL(state.previewUrl);
     state.previewUrl = null;
@@ -114,12 +326,13 @@ function clearPendingUpload() {
   $("image-preview").classList.add("hidden");
   $("file-input").value = "";
   $("mobile-camera-input").value = "";
-  $("dropzone-title").textContent = "Drop PDF or image here, or click to browse";
+  $("dropzone-title").textContent = "Tap to pick PDF or Photo";
   setStatus("");
   updateEnterState();
 }
 
 function applyPack(pack) {
+  stopTimer();
   state.pack = pack;
   state.cardIndex = 0;
   state.flipped = false;
@@ -127,6 +340,8 @@ function applyPack(pack) {
   state.answers = {};
   state.quizSubmitted = false;
   state.quizFilter = "all";
+  state.focusIndex = 0;
+  state.markedReview = new Set();
   state.writtenAnswers = {};
   state.writtenReport = null;
   state.mcqScoreSummary = null;
@@ -148,7 +363,7 @@ function applyPack(pack) {
 
   const hintEl = $("count-limit-hint");
   if (state.desiredCount < 100 && qCount < state.desiredCount) {
-    hintEl.textContent = `You selected ${state.desiredCount} — this document supports up to ${qCount} MCQs right now.`;
+    hintEl.textContent = `You selected ${state.desiredCount} — this file supports up to ${qCount} MCQs right now.`;
     hintEl.classList.remove("hidden");
   } else {
     hintEl.classList.add("hidden");
@@ -161,8 +376,8 @@ function applyPack(pack) {
   renderResultsSummary();
 }
 
-/* Lazy-load free browser OCR (Tesseract.js) when running on cloud/Linux hosts */
-async function runClientOcr(fileOrBlob) {
+/* Lazy-load free browser OCR (English, Hindi, or Both!) */
+async function runClientOcr(fileOrBlob, lang) {
   if (!window.Tesseract) {
     await new Promise((resolve, reject) => {
       const s = document.createElement("script");
@@ -172,11 +387,11 @@ async function runClientOcr(fileOrBlob) {
       document.head.appendChild(s);
     });
   }
-  const result = await window.Tesseract.recognize(fileOrBlob, "eng");
+  const result = await window.Tesseract.recognize(fileOrBlob, lang || "eng");
   return (result?.data?.text || "").trim();
 }
 
-/* --- Handle Enter (Upload -> Choose Mode) --- */
+/* --- Enter: Upload -> Choose Mode --- */
 async function handleEnter() {
   const btn = $("enter-btn");
   const pasteText = $("notes-input").value.trim();
@@ -188,10 +403,15 @@ async function handleEnter() {
 
     btn.disabled = true;
     btn.textContent = isImage ? "Reading photo..." : "Reading file...";
-    setStatus(isImage ? "Extracting text from photo..." : "Extracting text from document...");
+    setStatus(
+      isImage
+        ? `Reading photo (${state.ocrLang === "hin" ? "Hindi" : state.ocrLang === "eng+hin" ? "English + Hindi" : "English"})...`
+        : "Extracting text from document..."
+    );
 
     const form = new FormData();
     form.append("file", state.pendingFile, state.pendingFilename);
+    form.append("ocr_lang", state.ocrLang);
     form.append("max_questions", String(state.desiredCount));
     form.append("max_written", String(Math.min(60, state.desiredCount)));
     form.append("max_cards", String(state.desiredCount));
@@ -205,10 +425,9 @@ async function handleEnter() {
         return;
       }
 
-      // Free browser-side OCR fallback on Vercel Linux
       if (data.needs_client_ocr) {
-        setStatus("Running free in-browser OCR on your photo (first run takes a few seconds)...");
-        const ocrText = await runClientOcr(state.pendingFile);
+        setStatus("Running free in-browser OCR on your photo (takes a few seconds)...");
+        const ocrText = await runClientOcr(state.pendingFile, data.ocr_lang || state.ocrLang);
         if (!ocrText) {
           setStatus("No readable text found. Try a clearer, well-lit photo.", "bad");
           return;
@@ -347,66 +566,83 @@ function flipCard() {
   $("flip-card").classList.toggle("flipped", state.flipped);
 }
 
-/* --- MCQ Quiz --- */
+/* --- MCQ Quiz Card Builder (shared by All + Focus modes) --- */
+function buildQuizCardElement(q, idx) {
+  const picked = state.answers[idx];
+  const isCorrect = picked === q.answer;
+  const card = document.createElement("div");
+  card.className = "quiz-card";
+
+  const optionsHtml = q.options
+    .map((opt) => {
+      let cls = "option-btn";
+      if (state.quizSubmitted) {
+        if (opt === q.answer) cls += " correct";
+        else if (opt === picked && opt !== q.answer) cls += " wrong";
+      } else if (opt === picked) {
+        cls += " selected";
+      }
+      return `<button class="${cls}" data-q="${idx}" data-opt="${escapeHtml(opt)}" ${state.quizSubmitted ? "disabled" : ""}>${escapeHtml(opt)}</button>`;
+    })
+    .join("");
+
+  let explanationHtml = "";
+  if (state.quizSubmitted) {
+    if (isCorrect) {
+      explanationHtml = `<div class="quiz-explanation ok">Correct — ${escapeHtml(q.explanation)}</div>`;
+    } else if (picked === undefined) {
+      explanationHtml = `<div class="quiz-explanation skip">Skipped. Answer: <strong>${escapeHtml(q.answer)}</strong> — ${escapeHtml(q.explanation)}</div>`;
+    } else {
+      explanationHtml = `<div class="quiz-explanation bad">Incorrect. Answer: <strong>${escapeHtml(q.answer)}</strong> — ${escapeHtml(q.explanation)}</div>`;
+    }
+  }
+
+  card.innerHTML = `
+    <div class="quiz-q">
+      <span class="q-index">${idx + 1}</span>
+      <div class="q-prompt">${escapeHtml(q.question)}</div>
+    </div>
+    <div class="options-grid">${optionsHtml}</div>
+    ${explanationHtml}
+  `;
+
+  card.querySelectorAll(".option-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.answers[Number(btn.dataset.q)] = btn.dataset.opt;
+      renderQuiz();
+    });
+  });
+
+  return card;
+}
+
 function renderQuiz() {
   const quiz = state.pack?.quiz || [];
   const list = $("quiz-list");
-  list.innerHTML = "";
+  const focusWrap = $("quiz-focus-wrap");
+  const footerBar = $("quiz-footer-bar");
+
+  $("view-all-btn").classList.toggle("active", state.quizViewMode === "all");
+  $("view-focus-btn").classList.toggle("active", state.quizViewMode === "focus");
 
   $("quiz-score-card").classList.toggle("hidden", !state.quizSubmitted);
   $("submit-quiz-btn").classList.toggle("hidden", state.quizSubmitted || !quiz.length);
   $("submit-quiz-top-btn").classList.toggle("hidden", state.quizSubmitted || !quiz.length);
 
+  const answeredCount = Object.keys(state.answers).length;
+  $("quiz-answered-label").textContent = `${answeredCount} of ${quiz.length} answered`;
+  $("quiz-progress-summary").textContent = `${answeredCount} / ${quiz.length} answered`;
+
   if (!quiz.length) {
+    list.classList.remove("hidden");
+    focusWrap.classList.add("hidden");
     list.innerHTML = `<div class="panel muted">No MCQ questions could be generated from this file.</div>`;
-    $("quiz-answered-label").textContent = "0 of 0 answered";
     return;
   }
 
   let correctCount = 0;
   quiz.forEach((q, idx) => {
-    const picked = state.answers[idx];
-    const isCorrect = picked === q.answer;
-    if (isCorrect) correctCount++;
-
-    if (state.quizSubmitted && state.quizFilter === "wrong" && isCorrect) return;
-
-    const card = document.createElement("div");
-    card.className = "quiz-card";
-
-    const optionsHtml = q.options
-      .map((opt) => {
-        let cls = "option-btn";
-        if (state.quizSubmitted) {
-          if (opt === q.answer) cls += " correct";
-          else if (opt === picked && opt !== q.answer) cls += " wrong";
-        } else if (opt === picked) {
-          cls += " selected";
-        }
-        return `<button class="${cls}" data-q="${idx}" data-opt="${escapeHtml(opt)}" ${state.quizSubmitted ? "disabled" : ""}>${escapeHtml(opt)}</button>`;
-      })
-      .join("");
-
-    let explanationHtml = "";
-    if (state.quizSubmitted) {
-      if (isCorrect) {
-        explanationHtml = `<div class="quiz-explanation ok">Correct — ${escapeHtml(q.explanation)}</div>`;
-      } else if (picked === undefined) {
-        explanationHtml = `<div class="quiz-explanation skip">Skipped. Answer: <strong>${escapeHtml(q.answer)}</strong> — ${escapeHtml(q.explanation)}</div>`;
-      } else {
-        explanationHtml = `<div class="quiz-explanation bad">Incorrect. Answer: <strong>${escapeHtml(q.answer)}</strong> — ${escapeHtml(q.explanation)}</div>`;
-      }
-    }
-
-    card.innerHTML = `
-      <div class="quiz-q">
-        <span class="q-index">${idx + 1}</span>
-        <div class="q-prompt">${escapeHtml(q.question)}</div>
-      </div>
-      <div class="options-grid">${optionsHtml}</div>
-      ${explanationHtml}
-    `;
-    list.appendChild(card);
+    if (state.answers[idx] === q.answer) correctCount++;
   });
 
   if (state.quizSubmitted) {
@@ -420,14 +656,73 @@ function renderQuiz() {
     renderResultsSummary();
   }
 
-  list.querySelectorAll(".option-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.answers[Number(btn.dataset.q)] = btn.dataset.opt;
-      renderQuiz();
-    });
-  });
+  if (state.quizViewMode === "all") {
+    list.classList.remove("hidden");
+    focusWrap.classList.add("hidden");
+    footerBar.classList.remove("hidden");
+    list.innerHTML = "";
 
-  $("quiz-answered-label").textContent = `${Object.keys(state.answers).length} of ${quiz.length} answered`;
+    quiz.forEach((q, idx) => {
+      if (state.quizSubmitted && state.quizFilter === "wrong" && state.answers[idx] === q.answer) {
+        return;
+      }
+      list.appendChild(buildQuizCardElement(q, idx));
+    });
+  } else {
+    list.classList.add("hidden");
+    focusWrap.classList.remove("hidden");
+    footerBar.classList.add("hidden");
+
+    const total = quiz.length;
+    state.focusIndex = Math.max(0, Math.min(state.focusIndex, total - 1));
+    const idx = state.focusIndex;
+    const isAnswered = state.answers[idx] !== undefined;
+    const isReview = state.markedReview.has(idx);
+
+    $("focus-counter").textContent = `Question ${idx + 1} of ${total}`;
+    $("focus-status-label").textContent = isReview
+      ? "Marked for review"
+      : isAnswered
+        ? "Answered"
+        : "Not answered yet";
+    $("focus-progress-fill").style.width = `${Math.round(((idx + 1) / total) * 100)}%`;
+
+    // Number palette
+    const pal = $("focus-palette");
+    pal.innerHTML = "";
+    quiz.forEach((q, i) => {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      const cls = ["pal-dot"];
+      if (i === idx) cls.push("current");
+      if (state.quizSubmitted) {
+        cls.push(state.answers[i] === q.answer ? "ok" : "bad");
+      } else if (state.markedReview.has(i)) {
+        cls.push("review");
+      } else if (state.answers[i] !== undefined) {
+        cls.push("answered");
+      }
+      dot.className = cls.join(" ");
+      dot.textContent = String(i + 1);
+      dot.addEventListener("click", () => {
+        state.focusIndex = i;
+        renderQuiz();
+      });
+      pal.appendChild(dot);
+    });
+
+    const host = $("focus-card-host");
+    host.innerHTML = "";
+    host.appendChild(buildQuizCardElement(quiz[idx], idx));
+
+    $("focus-prev-btn").disabled = idx === 0;
+    $("focus-review-btn").textContent = isReview ? "Unmark Review" : "Mark for Review";
+    $("focus-next-btn").textContent =
+      idx === total - 1 && !state.quizSubmitted ? "Finish & Check Score" : "Next →";
+    $("focus-next-btn").disabled = idx === total - 1 && state.quizSubmitted;
+    $("focus-skip-btn").classList.toggle("hidden", state.quizSubmitted || idx === total - 1);
+    $("focus-review-btn").classList.toggle("hidden", state.quizSubmitted);
+  }
 }
 
 /* --- Written / Typed Answer Questions --- */
@@ -531,6 +826,7 @@ function renderWritten() {
 async function checkWrittenAnswers() {
   const items = state.pack?.written || [];
   if (!items.length) return;
+  stopTimer();
   const res = await fetch("/api/grade-written", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -545,6 +841,14 @@ async function checkWrittenAnswers() {
   const data = await res.json();
   if (!res.ok) return showToast(data.error || "Could not grade answers.", true);
   state.writtenReport = data;
+  saveHistoryEntry({
+    source: state.pack?.source || "Notes",
+    mode: "Type Answers",
+    score: data.total_score,
+    total: data.max_score,
+    percent: data.percent,
+    timer: state.timerMinutes ? `${state.timerMinutes} min` : "No Timer",
+  });
   renderWritten();
   window.scrollTo({ top: 0, behavior: "smooth" });
   showToast(`Score: ${data.total_score} / ${data.max_score} (${data.percent}%)`);
@@ -570,6 +874,7 @@ function renderAnalytics() {
     : `<p class="muted">No keywords found.</p>`;
 
   $("source-preview").textContent = state.pack?.preview || "";
+  renderHistory();
 }
 
 function downloadFile(content, filename, mime) {
@@ -609,6 +914,15 @@ function setDesiredCount(val) {
     pill.classList.toggle("active", Number(pill.dataset.count) === n);
   });
   if (state.pack) regenerateAll(true);
+}
+
+function setTimerMinutes(val) {
+  const m = Math.max(0, Math.min(180, Number(val) || 0));
+  state.timerMinutes = m;
+  $("custom-timer-input").value = m;
+  document.querySelectorAll(".timer-pill").forEach((pill) => {
+    pill.classList.toggle("active", Number(pill.dataset.minutes) === m);
+  });
 }
 
 /* --- Live Camera Modal --- */
@@ -683,12 +997,37 @@ function setTheme(theme) {
   $("theme-icon-sun").classList.toggle("hidden", theme === "light");
 }
 
+/* --- Submit MCQ Quiz --- */
+function submitQuiz() {
+  const quiz = state.pack?.quiz || [];
+  if (!quiz.length) return;
+  stopTimer();
+  state.quizSubmitted = true;
+
+  let correctCount = 0;
+  quiz.forEach((q, i) => {
+    if (state.answers[i] === q.answer) correctCount++;
+  });
+  const pct = Math.round((correctCount / quiz.length) * 100);
+  saveHistoryEntry({
+    source: state.pack?.source || "Notes",
+    mode: "MCQ Quiz",
+    score: correctCount,
+    total: quiz.length,
+    percent: pct,
+    timer: state.timerMinutes ? `${state.timerMinutes} min` : "No Timer",
+  });
+
+  renderQuiz();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  showToast(`MCQ Score: ${correctCount} / ${quiz.length} (${pct}%)`);
+}
+
 /* --- Event Wiring --- */
 $("brand-home").addEventListener("click", (e) => {
   e.preventDefault();
   switchView("upload");
 });
-
 $("new-upload-nav-btn").addEventListener("click", () => switchView("upload"));
 $("change-file-btn").addEventListener("click", () => switchView("upload"));
 
@@ -703,7 +1042,17 @@ $("theme-toggle").addEventListener("click", () => {
   setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
 });
 
-// Upload screen events
+// Language pills
+document.querySelectorAll("[data-lang]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.ocrLang = btn.dataset.lang;
+    document.querySelectorAll("[data-lang]").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+    });
+  });
+});
+
+// Upload events
 const fileInput = $("file-input");
 const mobileCamInput = $("mobile-camera-input");
 const dropzone = $("dropzone");
@@ -743,7 +1092,7 @@ $("notes-input").addEventListener("input", updateEnterState);
 $("load-sample-btn").addEventListener("click", handleLoadSample);
 $("enter-btn").addEventListener("click", handleEnter);
 
-// Pressing Enter on Upload screen triggers Enter button (when not typing multiline text)
+// Keyboard shortcuts
 document.addEventListener("keydown", (e) => {
   if ($("view-upload").classList.contains("active")) {
     if (e.key === "Enter" && e.target.tagName !== "TEXTAREA" && !$("enter-btn").disabled) {
@@ -822,22 +1171,62 @@ $("reset-progress-btn").addEventListener("click", () => {
   renderFlashcard();
 });
 
-// Quiz
-function submitQuiz() {
-  if (!state.pack?.quiz?.length) return;
-  state.quizSubmitted = true;
+// Timer pause buttons
+$("quiz-timer-pause-btn").addEventListener("click", toggleTimerPause);
+$("written-timer-pause-btn").addEventListener("click", toggleTimerPause);
+
+// MCQ View Switch (All vs One-by-One)
+$("view-all-btn").addEventListener("click", () => {
+  state.quizViewMode = "all";
   renderQuiz();
-  window.scrollTo({ top: 0, behavior: "smooth" });
-}
+});
+$("view-focus-btn").addEventListener("click", () => {
+  state.quizViewMode = "focus";
+  renderQuiz();
+});
+
+// Focus mode controls
+$("focus-prev-btn").addEventListener("click", () => {
+  if (state.focusIndex > 0) {
+    state.focusIndex--;
+    renderQuiz();
+  }
+});
+$("focus-skip-btn").addEventListener("click", () => {
+  const total = state.pack?.quiz?.length || 0;
+  if (state.focusIndex < total - 1) {
+    state.focusIndex++;
+    renderQuiz();
+  }
+});
+$("focus-review-btn").addEventListener("click", () => {
+  if (state.markedReview.has(state.focusIndex)) state.markedReview.delete(state.focusIndex);
+  else state.markedReview.add(state.focusIndex);
+  renderQuiz();
+});
+$("focus-next-btn").addEventListener("click", () => {
+  const total = state.pack?.quiz?.length || 0;
+  if (state.focusIndex < total - 1) {
+    state.focusIndex++;
+    renderQuiz();
+  } else if (!state.quizSubmitted) {
+    submitQuiz();
+  }
+});
+
+// Quiz actions
 $("submit-quiz-btn").addEventListener("click", submitQuiz);
 $("submit-quiz-top-btn").addEventListener("click", submitQuiz);
 $("retake-quiz-btn").addEventListener("click", () => {
   state.answers = {};
   state.quizSubmitted = false;
   state.quizFilter = "all";
+  state.focusIndex = 0;
+  state.markedReview = new Set();
   state.mcqScoreSummary = null;
   renderQuiz();
   renderResultsSummary();
+  startTimerForMode("quiz");
 });
 $("new-quiz-btn").addEventListener("click", () => regenerateAll(false));
 document.querySelectorAll(".filter-chip").forEach((chip) => {
@@ -847,7 +1236,7 @@ document.querySelectorAll(".filter-chip").forEach((chip) => {
   });
 });
 
-// Written
+// Written actions
 $("check-written-btn").addEventListener("click", checkWrittenAnswers);
 $("check-written-top-btn").addEventListener("click", checkWrittenAnswers);
 $("retake-written-btn").addEventListener("click", () => {
@@ -855,16 +1244,33 @@ $("retake-written-btn").addEventListener("click", () => {
   state.writtenReport = null;
   renderWritten();
   renderResultsSummary();
+  startTimerForMode("written");
 });
 $("new-written-btn").addEventListener("click", () => regenerateAll(false));
 
-// Question count pills & custom input
+// Count & Timer selectors
 document.querySelectorAll(".count-pill").forEach((pill) => {
   pill.addEventListener("click", () => setDesiredCount(pill.dataset.count));
 });
 $("custom-count-input").addEventListener("change", (e) => setDesiredCount(e.target.value));
 
-// Exports
+document.querySelectorAll(".timer-pill").forEach((pill) => {
+  pill.addEventListener("click", () => setTimerMinutes(pill.dataset.minutes));
+});
+$("custom-timer-input").addEventListener("change", (e) => setTimerMinutes(e.target.value));
+
+// History
+$("clear-history-btn").addEventListener("click", () => {
+  localStorage.removeItem(HISTORY_KEY);
+  renderHistory();
+  showToast("History cleared");
+});
+
+// Print & Exports
+$("print-paper-top-btn").addEventListener("click", () => openPrintWindow(false));
+$("print-paper-btn").addEventListener("click", () => openPrintWindow(false));
+$("print-key-btn").addEventListener("click", () => openPrintWindow(true));
+
 $("download-csv-btn").addEventListener("click", () => {
   const cards = state.pack?.flashcards || [];
   if (!cards.length) return showToast("No flashcards to export.", true);
@@ -879,6 +1285,7 @@ $("download-json-btn").addEventListener("click", () => {
   showToast("Downloaded study-pack.json");
 });
 
-// Boot clean on full-screen Upload (dark theme default)
+// Boot clean on dark theme + Upload home screen
 setTheme(localStorage.getItem("sg-theme-v2") || "dark");
+renderHistory();
 switchView("upload");
