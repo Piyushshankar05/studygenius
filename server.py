@@ -16,6 +16,7 @@ from src.generator import (
     extract_keywords,
     generate_flashcards,
     generate_quiz,
+    generate_true_false,
     generate_written_questions,
     grade_written_answer,
 )
@@ -47,6 +48,7 @@ def _build_pack_payload(
         asdict(w)
         for w in generate_written_questions(text, max_questions=max_written, seed=seed)
     ]
+    tf = [asdict(t) for t in generate_true_false(text, max_questions=max_questions, seed=seed)]
     keywords = [{"term": t, "count": c} for t, c in extract_keywords(text, top_n=12)]
     stats = compute_stats(text)
 
@@ -56,6 +58,7 @@ def _build_pack_payload(
         "stats": stats,
         "flashcards": cards,
         "quiz": quiz,
+        "tf": tf,
         "written": written,
         "keywords": keywords,
         "preview": text[:4000],
